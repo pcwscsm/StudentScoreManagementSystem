@@ -1,0 +1,21 @@
+# 编译产物
+obj/
+*.obj
+ScoreSystem.exe
+*.exe.manifest
+
+# 运行时数据（首次运行自动生成样例数据）
+data/
+data_selftest/
+data_uitest/
+
+# 测试报告（运行 --selftest / --uitest 时生成）
+selftest_report.txt
+uitest_report.txt
+
+# 编辑器/系统
+.vs/
+.vscode/
+*.user
+Thumbs.db
+Desktop.ini
