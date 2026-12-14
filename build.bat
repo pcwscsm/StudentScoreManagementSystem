@@ -19,7 +19,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-cl /nologo /utf-8 /std:c++17 /EHsc /W3 /DUNICODE /D_UNICODE src\*.cpp /Foobj\ /Fe:ScoreSystem.exe /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib comctl32.lib comdlg32.lib shell32.lib shlwapi.lib
+cl /nologo /utf-8 /std:c++17 /EHsc /W3 /DUNICODE /D_UNICODE src\*.cpp /Foobj\ /Fe:ScoreSystem.exe /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib comctl32.lib comdlg32.lib shell32.lib shlwapi.lib ole32.lib
 if errorlevel 1 (
     echo [ERROR] Compilation failed. See messages above.
     exit /b 1

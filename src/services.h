@@ -38,9 +38,11 @@ void clear(DataManager& dm);
 
 namespace scoresvc {
 // 录入/修改成绩：校验学生、科目存在且成绩 0-100，否则拦截并返回错误
+// exam 为考试名称（月考一/期中考试/期末考试...），不存在会自动登记
 bool setScore(DataManager& dm, const std::wstring& sid, const std::wstring& subjId,
-              int value, std::wstring& err);
-bool removeScore(DataManager& dm, const std::wstring& sid, const std::wstring& subjId);
+              const std::wstring& exam, int value, std::wstring& err);
+bool removeScore(DataManager& dm, const std::wstring& sid, const std::wstring& subjId,
+                 const std::wstring& exam);
 }
 
 namespace stats {
@@ -50,11 +52,14 @@ struct StudentScores {
     int cnt = 0;
     std::map<std::wstring, int> bySubject;
 };
-StudentScores compute(const DataManager& dm, const std::wstring& sid);
-double gpa(const DataManager& dm, const std::wstring& sid); // -1 表示无成绩数据
-int rankByTotal(const DataManager& dm, const std::wstring& classId, const std::wstring& sid);
-int rankByAvg(const DataManager& dm, const std::wstring& classId, const std::wstring& sid);
-int rankBySubject(const DataManager& dm, const std::wstring& classId,
+// 某学生在指定考试下的各科成绩统计
+StudentScores compute(const DataManager& dm, const std::wstring& sid, const std::wstring& exam);
+double gpa(const DataManager& dm, const std::wstring& sid, const std::wstring& exam); // -1 表示无成绩数据
+int rankByTotal(const DataManager& dm, const std::wstring& classId, const std::wstring& exam,
+                const std::wstring& sid);
+int rankByAvg(const DataManager& dm, const std::wstring& classId, const std::wstring& exam,
+              const std::wstring& sid);
+int rankBySubject(const DataManager& dm, const std::wstring& classId, const std::wstring& exam,
                   const std::wstring& subjectId, const std::wstring& sid); // -1 未录入
 
 struct ClassSubjectStat {
@@ -65,28 +70,34 @@ struct ClassSubjectStat {
 };
 struct ClassStats {
     std::vector<ClassSubjectStat> bySubject;
-    ClassSubjectStat overall;
+    ClassSubjectStat overall;   // 全科汇总：平均分 = 各科目班级平均分的平均
 };
-ClassStats classStats(const DataManager& dm, const std::wstring& classId);
+ClassStats classStats(const DataManager& dm, const std::wstring& classId, const std::wstring& exam);
 }
 
 namespace export_svc {
 // 返回值：生成的完整文件路径；失败返回空串
 std::wstring exportStudentScores(const DataManager& dm, const std::wstring& sid,
+                                 const std::wstring& exam,
                                  const std::wstring& subjectIdOrEmpty); // 个人成绩报表（可筛选单科）
 std::wstring exportStudentInfoSheet(const DataManager& dm, const std::wstring& classId);
-std::wstring exportScoreSheet(const DataManager& dm, const std::wstring& classId);
-std::wstring exportRankingSheet(const DataManager& dm, const std::wstring& classId);
-std::wstring exportStatsSheet(const DataManager& dm, const std::wstring& classId);
+std::wstring exportScoreSheet(const DataManager& dm, const std::wstring& classId,
+                              const std::wstring& exam);
+std::wstring exportRankingSheet(const DataManager& dm, const std::wstring& classId,
+                                const std::wstring& exam);
+std::wstring exportStatsSheet(const DataManager& dm, const std::wstring& classId,
+                              const std::wstring& exam);
 std::wstring exportAllStudents(const DataManager& dm);
 std::wstring exportLoginLogs(const DataManager& dm);
 std::wstring exportOpLogs(const DataManager& dm);
 }
 
 namespace import_svc {
-// 批量导入成绩：每行 "学号|科目|成绩"（支持 | 或 , 分隔，科目可为名称或编号）
+// 批量导入成绩：每行 "学号|科目|成绩[|考试类型]"（支持 | 或 , 分隔，科目可为名称或编号）
+// 未指定考试类型的行使用 defaultExam；新的考试类型自动登记
 // 返回成功条数；错误逐行收集到 errors
-int importScores(DataManager& dm, const std::wstring& path, std::vector<std::wstring>& errors);
+int importScores(DataManager& dm, const std::wstring& path, const std::wstring& defaultExam,
+                 std::vector<std::wstring>& errors);
 // 批量导入学生：每行 "学号|姓名|性别|年级|班级|联系方式[|初始密码]"
 int importStudents(DataManager& dm, const std::wstring& path, std::vector<std::wstring>& errors);
 }

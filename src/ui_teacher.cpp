@@ -1,14 +1,15 @@
 #include "ui_teacher.h"
 #include "services.h"
 #include "ui_dialogs.h"
+#include "charts.h"
 #include "app.h"
 
 // ============================================================
 // 教师（班主任）端：
 //   学生信息管理（查询/模糊检索/编辑/批量列表）/
-//   多科目成绩管理（录入/修改，0-100 校验拦截）/
-//   学业排名管理（总分/平均分/单科，升降序切换）/
-//   班级数据统计 / 批量数据导出 / 修改密码
+//   多科目成绩管理（按考试录入/修改，0-100 校验拦截）+ 批量导入 /
+//   学业排名管理（总分/平均分/单科，按考试，升降序切换）/
+//   班级数据统计（按考试）/ 可视化图表分析 / 批量数据导出 / 修改密码
 // ============================================================
 
 // ---- 编辑学生信息对话框（教师：不可改班级） ----
@@ -61,15 +62,15 @@ public:
     }
 };
 
-// ---- 班级统计对话框 ----
+// ---- 班级统计对话框（按考试） ----
 class TeacherStatsForm : public ModalForm {
 public:
-    std::wstring classId;
+    std::wstring classId, exam;
     LRESULT onCreate(WPARAM, LPARAM) override {
         HWND lv = mkList(hwnd, 15, 15, width - 30, height - 60, 0);
         setListColumns(lv, { { L"科目", 110 }, { L"平均分", 75 }, { L"最高分", 70 },
                              { L"最低分", 70 }, { L"及格人数", 80 }, { L"不及格人数", 90 }, { L"及格率", 80 } });
-        auto cs = stats::classStats(*g_dm, classId);
+        auto cs = stats::classStats(*g_dm, classId, exam);
         for (auto& st : cs.bySubject)
             listAddRow(lv, { st.subject, util::fmt(L"%.1f", st.avg), util::fmt(L"%d", st.max),
                              util::fmt(L"%d", st.min), util::fmt(L"%d", st.pass),
@@ -92,8 +93,9 @@ class TeacherWindow : public Window {
 public:
     HWND cbClass = nullptr;
     HWND edSearch = nullptr, lvStudents = nullptr;
-    HWND cbSubject = nullptr, lvScores = nullptr, edSid = nullptr, edScore = nullptr;
-    HWND cbRankType = nullptr, cbRankSubject = nullptr, cbOrder = nullptr, lvRank = nullptr;
+    HWND cbSubject = nullptr, cbScoreExam = nullptr, lvScores = nullptr, edSid = nullptr, edScore = nullptr;
+    HWND cbRankType = nullptr, cbRankSubject = nullptr, cbRankExam = nullptr, cbOrder = nullptr, lvRank = nullptr;
+    HWND cbStatsExam = nullptr;
 
     std::vector<std::wstring> curStudentIds;   // 学生列表行 -> 学号
     std::vector<std::wstring> curScoreIds;     // 成绩列表行 -> 学号
@@ -108,6 +110,10 @@ public:
         int i = comboSelected(cbSubject);
         if (i < 0 || i >= (int)g_dm->subjects.size()) return L"";
         return g_dm->subjects[i].id;
+    }
+    std::wstring selExam(HWND cb) {
+        int i = comboSelected(cb);
+        return (i >= 0 && i < (int)g_dm->exams.size()) ? g_dm->exams[i] : L"";
     }
 
     void build() {
@@ -126,11 +132,15 @@ public:
         mkButton(hwnd, L"编辑选中学生信息", 25, 256, 140, 28, 206);
         mkLabel(hwnd, L"（支持按学号/姓名模糊检索）", 175, 258, 190, 22);
 
-        mkGroup(hwnd, L"多科目成绩管理（0-100 自动校验）", 410, 58, 380, 252);
+        mkGroup(hwnd, L"多科目成绩管理（按考试，0-100 自动校验）", 410, 58, 380, 252);
         mkLabel(hwnd, L"科目：", 425, 88, 50, 22);
         std::vector<std::wstring> subjNames;
         for (auto& s : g_dm->subjects) subjNames.push_back(s.name);
-        cbSubject = mkCombo(hwnd, 475, 86, 140, 300, 207, subjNames);
+        cbSubject = mkCombo(hwnd, 475, 86, 110, 300, 207, subjNames);
+        mkLabel(hwnd, L"考试：", 595, 88, 50, 22);
+        std::vector<std::wstring> examNames;
+        for (auto& e : g_dm->exams) examNames.push_back(e);
+        cbScoreExam = mkCombo(hwnd, 645, 86, 120, 300, 0, examNames);
         lvScores = mkList(hwnd, 425, 120, 350, 130, 208);
         setListColumns(lvScores, { { L"学号", 105 }, { L"姓名", 85 }, { L"成绩", 75 } });
         mkLabel(hwnd, L"学号：", 425, 258, 50, 22);
@@ -138,27 +148,33 @@ public:
         mkLabel(hwnd, L"成绩：", 580, 258, 50, 22);
         edScore = mkEdit(hwnd, L"", 630, 256, 55, 24, 210);
         mkButton(hwnd, L"录入/修改", 695, 256, 80, 26, 211);
+        mkButton(hwnd, L"批量导入成绩（文件/文件夹）", 425, 288, 200, 24, 224);
 
-        mkGroup(hwnd, L"学业排名管理（一键刷新，升降序切换）", 10, 318, 390, 212);
+        mkGroup(hwnd, L"学业排名管理（按考试，一键刷新，升降序）", 10, 318, 390, 212);
         mkLabel(hwnd, L"类型：", 25, 344, 50, 22);
-        cbRankType = mkCombo(hwnd, 75, 342, 120, 300, 212, { L"总分排名", L"平均分排名", L"单科排名" });
-        mkLabel(hwnd, L"科目：", 210, 344, 50, 22);
-        cbRankSubject = mkCombo(hwnd, 255, 342, 95, 300, 213, subjNames);
-        mkLabel(hwnd, L"排序：", 25, 376, 50, 22);
-        cbOrder = mkCombo(hwnd, 75, 374, 90, 300, 214, { L"降序", L"升序" });
-        mkButton(hwnd, L"一键刷新", 200, 374, 100, 26, 215);
-        lvRank = mkList(hwnd, 25, 408, 350, 100, 216);
+        cbRankType = mkCombo(hwnd, 65, 342, 110, 300, 212, { L"总分排名", L"平均分排名", L"单科排名" });
+        mkLabel(hwnd, L"科目：", 185, 344, 50, 22);
+        cbRankSubject = mkCombo(hwnd, 225, 342, 90, 300, 213, subjNames);
+        mkLabel(hwnd, L"考试：", 25, 376, 50, 22);
+        cbRankExam = mkCombo(hwnd, 65, 374, 110, 300, 0, examNames);
+        mkLabel(hwnd, L"排序：", 185, 376, 50, 22);
+        cbOrder = mkCombo(hwnd, 225, 374, 90, 300, 214, { L"降序", L"升序" });
+        mkButton(hwnd, L"一键刷新", 65, 406, 100, 26, 215);
+        lvRank = mkList(hwnd, 25, 438, 350, 80, 216);
         setListColumns(lvRank, { { L"名次", 50 }, { L"学号", 95 }, { L"姓名", 80 }, { L"分数", 120 } });
 
-        mkGroup(hwnd, L"班级数据统计", 410, 318, 380, 212);
-        mkButton(hwnd, L"查看班级统计", 435, 352, 150, 30, 217);
-        mkButton(hwnd, L"导出统计报表", 435, 396, 150, 30, 218);
-        mkButton(hwnd, L"导出排名表", 435, 440, 150, 30, 219);
-        mkLabel(hwnd, L"（各科平均分/最高分/最低分/及格率等）", 425, 478, 350, 24);
+        mkGroup(hwnd, L"班级数据统计与可视化（按考试）", 410, 318, 380, 212);
+        mkLabel(hwnd, L"考试：", 425, 352, 50, 22);
+        cbStatsExam = mkCombo(hwnd, 470, 350, 150, 300, 0, examNames);
+        mkButton(hwnd, L"查看班级统计", 435, 384, 150, 28, 217);
+        mkButton(hwnd, L"导出统计报表", 435, 418, 150, 28, 218);
+        mkButton(hwnd, L"可视化图表分析", 435, 452, 150, 28, 225);
+        mkLabel(hwnd, L"（饼图+柱状图；汇总平均分=各科平均分的平均）", 425, 486, 350, 24);
 
         mkGroup(hwnd, L"数据导出与账号", 10, 538, 780, 68);
         mkButton(hwnd, L"导出学生信息", 25, 563, 120, 28, 220);
         mkButton(hwnd, L"导出全科成绩单", 160, 563, 130, 28, 221);
+        mkButton(hwnd, L"导出排名表", 305, 563, 120, 28, 219);
         mkButton(hwnd, L"修改密码", 590, 563, 90, 28, 222);
         mkButton(hwnd, L"退出登录", 690, 563, 90, 28, 223);
     }
@@ -182,9 +198,10 @@ public:
         listClear(lvScores);
         curScoreIds.clear();
         std::wstring classId = selClassId(), subjId = selSubjectId();
+        std::wstring exam = selExam(cbScoreExam);
         if (classId.empty() || subjId.empty()) return;
         for (auto* s : g_dm->studentsInClass(classId)) {
-            int v = g_dm->scoreOf(s->id, subjId);
+            int v = g_dm->scoreOf(s->id, subjId, exam);
             listAddRow(lvScores, { s->id, s->name, v >= 0 ? util::fmt(L"%d", v) : L"未录入" });
             curScoreIds.push_back(s->id);
         }
@@ -197,13 +214,14 @@ public:
         int type = comboSelected(cbRankType);
         bool asc = comboSelected(cbOrder) == 1;
         std::wstring subjId = selSubjectId();
+        std::wstring exam = selExam(cbRankExam);
         std::vector<std::pair<double, const Student*>> rows;
         for (auto* s : g_dm->studentsInClass(classId)) {
             double key;
-            if (type == 0) key = stats::compute(*g_dm, s->id).total;
-            else if (type == 1) key = stats::compute(*g_dm, s->id).avg;
+            if (type == 0) key = stats::compute(*g_dm, s->id, exam).total;
+            else if (type == 1) key = stats::compute(*g_dm, s->id, exam).avg;
             else {
-                int v = g_dm->scoreOf(s->id, subjId);
+                int v = g_dm->scoreOf(s->id, subjId, exam);
                 if (v < 0) continue;   // 单科未录入不参与排名
                 key = v;
             }
@@ -230,20 +248,21 @@ public:
 
     void saveScore() {
         std::wstring classId = selClassId(), subjId = selSubjectId();
+        std::wstring exam = selExam(cbScoreExam);
         if (classId.empty() || subjId.empty()) { msgErr(hwnd, L"请选择班级与科目"); return; }
         std::wstring sid = util::trim(editText(edSid));
         int v = util::toInt(editText(edScore), -1);
         if (sid.empty() || !g_dm->findStudent(sid)) { msgErr(hwnd, L"学生不存在，请输入本班有效学号"); return; }
         const Student* s = g_dm->findStudent(sid);
         if (s->classId != classId) { msgErr(hwnd, L"该学生不属于当前班级，已拦截"); return; }
-        std::wstring err;
         if (v < 0 || v > 100) { msgErr(hwnd, L"成绩必须在 0-100 之间，已拦截非法数据"); return; }
-        bool existed = g_dm->scoreOf(sid, subjId) >= 0;
-        if (!scoresvc::setScore(*g_dm, sid, subjId, v, err)) { msgErr(hwnd, err); return; }
+        bool existed = g_dm->scoreOf(sid, subjId, exam) >= 0;
+        std::wstring err;
+        if (!scoresvc::setScore(*g_dm, sid, subjId, exam, v, err)) { msgErr(hwnd, err); return; }
         logsvc::op(*g_dm, existed ? L"成绩修改" : L"成绩录入",
                    (existed ? L"修改成绩：" : L"录入成绩：") + sid + L" " + s->name + L" " +
                    (g_dm->findSubject(subjId) ? g_dm->findSubject(subjId)->name : L"") +
-                   L" = " + util::fmt(L"%d", v));
+                   L"[" + exam + L"] = " + util::fmt(L"%d", v));
         msgInfo(hwnd, (existed ? L"成绩修改成功" : L"成绩录入成功"));
         refreshScores();
         refreshRank();
@@ -264,12 +283,11 @@ public:
         case WM_COMMAND: {
             if (l && HIWORD(w) == CBN_SELCHANGE) {
                 if ((HWND)l == cbClass) refreshAll();
-                else if ((HWND)l == cbSubject) refreshScores();
+                else if ((HWND)l == cbSubject || (HWND)l == cbScoreExam) refreshScores();
                 else if ((HWND)l == cbRankType)
                     EnableWindow(cbRankSubject, comboSelected(cbRankType) == 2);
                 return 0;
             }
-            if (l && HIWORD(w) == NM_CLICK) return 0;
             switch (LOWORD(w)) {
             case 203:
                 curFilter = util::trim(editText(edSearch));
@@ -290,13 +308,21 @@ public:
             }
             case 211: saveScore(); break;
             case 215: refreshRank(); break;
-            case 217: { TeacherStatsForm f; f.classId = selClassId(); f.show(hwnd, L"班级数据统计", 620, 420); break; }
-            case 218: exportFile(export_svc::exportStatsSheet(*g_dm, selClassId()), L"统计报表导出"); break;
-            case 219: exportFile(export_svc::exportRankingSheet(*g_dm, selClassId()), L"排名表导出"); break;
+            case 217: {
+                TeacherStatsForm f;
+                f.classId = selClassId();
+                f.exam = selExam(cbStatsExam);
+                f.show(hwnd, L"班级数据统计（" + f.exam + L"）", 620, 420);
+                break;
+            }
+            case 218: exportFile(export_svc::exportStatsSheet(*g_dm, selClassId(), selExam(cbStatsExam)), L"统计报表导出"); break;
+            case 219: exportFile(export_svc::exportRankingSheet(*g_dm, selClassId(), selExam(cbRankExam)), L"排名表导出"); break;
             case 220: exportFile(export_svc::exportStudentInfoSheet(*g_dm, selClassId()), L"学生信息导出"); break;
-            case 221: exportFile(export_svc::exportScoreSheet(*g_dm, selClassId()), L"全科成绩单导出"); break;
+            case 221: exportFile(export_svc::exportScoreSheet(*g_dm, selClassId(), selExam(cbRankExam)), L"全科成绩单导出"); break;
             case 222: showChangePwdDlg(hwnd); break;
             case 223: close(); break;
+            case 224: showImportDlg(hwnd, false); break;   // 批量导入成绩
+            case 225: showChartsWindow(hwnd); break;       // 可视化图表分析
             }
             return 0;
         }
@@ -307,7 +333,7 @@ public:
                 if (nlv->uNewState & LVIS_SELECTED && nlv->iItem >= 0 &&
                     nlv->iItem < (int)curScoreIds.size()) {
                     setEditText(edSid, curScoreIds[nlv->iItem]);
-                    int v = g_dm->scoreOf(curScoreIds[nlv->iItem], selSubjectId());
+                    int v = g_dm->scoreOf(curScoreIds[nlv->iItem], selSubjectId(), selExam(cbScoreExam));
                     setEditText(edScore, v >= 0 ? util::fmt(L"%d", v) : L"");
                 }
             }

@@ -10,7 +10,8 @@
 //   accounts/admins.txt     id|name|password
 //   classes.txt             id|name|teacherId
 //   subjects.txt            id|name|credit
-//   scores.txt              studentId|subjectId|value
+//   exams.txt               考试名称（每行一个，如 月考一/期中考试/期末考试）
+//   scores.txt              studentId|subjectId|examId|value
 //   logs/login.txt          time|account|role|result
 //   logs/operation.log      time|account|role|action|detail
 //   exports/                报表导出（规范化命名、分类存储）
@@ -28,6 +29,7 @@ public:
     std::vector<Admin> admins;
     std::vector<ClassInfo> classes;
     std::vector<Subject> subjects;
+    std::vector<std::wstring> exams;   // 考试名称列表（月考一/期中考试/期末考试...）
     std::vector<Score> scores;
     std::vector<LoginRecord> loginRecords;
     std::vector<OpLog> opLogs;
@@ -50,7 +52,10 @@ public:
     const Subject* findSubject(const std::wstring& id) const;
     Subject* findSubjectByName(const std::wstring& name);
     const Subject* findSubjectByName(const std::wstring& name) const;
-    int scoreOf(const std::wstring& sid, const std::wstring& subjId) const; // -1 表示未录入
+    int scoreOf(const std::wstring& sid, const std::wstring& subjId,
+                const std::wstring& examId) const; // -1 表示未录入
+    bool hasExam(const std::wstring& exam) const;
+    void ensureExam(const std::wstring& exam);     // 不存在则登记考试类型
     std::vector<const Student*> studentsInClass(const std::wstring& classId) const;
     std::vector<ClassInfo*> classesOfTeacher(const std::wstring& teacherId);
     std::wstring classNameOf(const std::wstring& classId) const;

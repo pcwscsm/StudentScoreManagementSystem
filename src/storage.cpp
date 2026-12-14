@@ -78,7 +78,7 @@ bool DataManager::init() {
 
 bool DataManager::loadAll() {
     students.clear(); teachers.clear(); admins.clear();
-    classes.clear(); subjects.clear(); scores.clear();
+    classes.clear(); subjects.clear(); exams.clear(); scores.clear();
     loginRecords.clear(); opLogs.clear();
 
     for (auto& r : readTable(accDir + L"\\students.txt")) {
@@ -113,10 +113,28 @@ bool DataManager::loadAll() {
         if (r.size() < 2) continue;
         subjects.push_back({ cell(r, 0), cell(r, 1), util::toDouble(cell(r, 2), 1.0) });
     }
+    for (auto& r : readTable(dataDir + L"\\exams.txt")) {
+        if (r.empty()) continue;
+        std::wstring e = util::cleanField(r[0]);
+        if (!e.empty()) exams.push_back(e);
+    }
     for (auto& r : readTable(dataDir + L"\\scores.txt")) {
         if (r.size() < 3) continue;
-        scores.push_back({ cell(r, 0), cell(r, 1), util::toInt(cell(r, 2), -1) });
+        Score sc;
+        sc.studentId = cell(r, 0);
+        sc.subjectId = cell(r, 1);
+        if (r.size() >= 4) {
+            sc.examId = util::cleanField(cell(r, 2));
+            sc.value = util::toInt(cell(r, 3), -1);
+        } else {
+            // 旧版数据兼容：3 字段视为"默认"考试
+            sc.examId = L"默认";
+            sc.value = util::toInt(cell(r, 2), -1);
+        }
+        if (sc.value >= 0) scores.push_back(std::move(sc));
     }
+    // 兼容：成绩中出现的考试类型若未登记则自动登记
+    for (auto& s : scores) ensureExam(s.examId);
     for (auto& r : readTable(logDir + L"\\login.txt")) {
         if (r.size() < 4) continue;
         loginRecords.push_back({ cell(r, 0), cell(r, 1), cell(r, 2), cell(r, 3) });
@@ -158,8 +176,13 @@ bool DataManager::saveAll() {
     writeTable(dataDir + L"\\subjects.txt", rows);
 
     rows.clear();
+    for (auto& e : exams)
+        rows.push_back({ e });
+    writeTable(dataDir + L"\\exams.txt", rows);
+
+    rows.clear();
     for (auto& s : scores)
-        rows.push_back({ s.studentId, s.subjectId, util::fmt(L"%d", s.value) });
+        rows.push_back({ s.studentId, s.subjectId, s.examId, util::fmt(L"%d", s.value) });
     writeTable(dataDir + L"\\scores.txt", rows);
 
     return saveLogs();
@@ -180,7 +203,7 @@ bool DataManager::saveLogs() {
 
 void DataManager::seedSampleData() {
     students.clear(); teachers.clear(); admins.clear();
-    classes.clear(); subjects.clear(); scores.clear();
+    classes.clear(); subjects.clear(); exams.clear(); scores.clear();
 
     admins.push_back({ L"admin", L"系统管理员", L"123456" });
 
@@ -198,6 +221,9 @@ void DataManager::seedSampleData() {
     subjects.push_back({ L"S04", L"物理", 3.0 });
     subjects.push_back({ L"S05", L"化学", 3.0 });
     subjects.push_back({ L"S06", L"生物", 2.0 });
+
+    // 多次考试：月考一 / 月考二 / 期中考试 / 期末考试
+    exams = { L"月考一", L"月考二", L"期中考试", L"期末考试" };
 
     const std::vector<std::wstring> surnames = { L"张", L"王", L"李", L"赵", L"刘", L"陈", L"杨", L"黄", L"周", L"吴", L"徐", L"孙" };
     const std::vector<std::wstring> given = { L"伟", L"芳", L"娜", L"磊", L"静", L"强", L"军", L"洋", L"敏", L"杰", L"雪", L"晨" };
@@ -219,18 +245,22 @@ void DataManager::seedSampleData() {
         ++classIdx;
     }
 
-    // 所有学生选修科目相同；生成确定性伪随机成绩（40-100 之间，保证梯度分布）
-    int subjIdx = 0;
-    for (auto& sub : subjects) {
-        int sIdx = 0;
-        for (auto& st : students) {
-            int v = 40 + (sIdx * 37 + subjIdx * 13 + (st.id[5] - L'0') * 7) % 61;
-            if (v > 100) v = 100;
-            scores.push_back({ st.id, sub.id, v });
-            ++sIdx;
+    // 所有学生选修科目相同；为"月考一"和"期中考试"生成确定性伪随机成绩（40-100，梯度分布）
+    auto genScores = [&](const std::wstring& exam, int saltA, int saltB) {
+        int subjIdx = 0;
+        for (auto& sub : subjects) {
+            int sIdx = 0;
+            for (auto& st : students) {
+                int v = 40 + (sIdx * saltA + subjIdx * saltB + (st.id[5] - L'0') * 7) % 61;
+                if (v > 100) v = 100;
+                scores.push_back({ st.id, sub.id, exam, v });
+                ++sIdx;
+            }
+            ++subjIdx;
         }
-        ++subjIdx;
-    }
+    };
+    genScores(L"月考一", 37, 13);
+    genScores(L"期中考试", 29, 17);
 }
 
 // ---------- 查询 ----------
@@ -284,10 +314,20 @@ const Subject* DataManager::findSubjectByName(const std::wstring& name) const {
     return nullptr;
 }
 
-int DataManager::scoreOf(const std::wstring& sid, const std::wstring& subjId) const {
+int DataManager::scoreOf(const std::wstring& sid, const std::wstring& subjId,
+                         const std::wstring& examId) const {
     for (auto& s : scores)
-        if (s.studentId == sid && s.subjectId == subjId) return s.value;
+        if (s.studentId == sid && s.subjectId == subjId && s.examId == examId) return s.value;
     return -1;
+}
+
+bool DataManager::hasExam(const std::wstring& exam) const {
+    for (auto& e : exams) if (e == exam) return true;
+    return false;
+}
+
+void DataManager::ensureExam(const std::wstring& exam) {
+    if (!exam.empty() && !hasExam(exam)) exams.push_back(exam);
 }
 
 std::vector<const Student*> DataManager::studentsInClass(const std::wstring& classId) const {

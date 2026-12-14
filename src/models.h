@@ -69,10 +69,11 @@ struct Subject {
     double credit = 1.0;      // 学分（用于绩点计算）
 };
 
-// ---- 成绩 ----
+// ---- 成绩（支持多次考试：月考/期中/期末等） ----
 struct Score {
     std::wstring studentId;
     std::wstring subjectId;
+    std::wstring examId;      // 考试名称（如"月考一"/"期中考试"/"期末考试"，自定义）
     int value = 0;            // 0-100
 };
 

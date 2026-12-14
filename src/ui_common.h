@@ -43,6 +43,11 @@ bool openFileDialog(HWND parent, std::wstring& out);
 
 void centerWindow(HWND hwnd);
 
+// 布局管理：窗口最大化/缩放时，子控件按初始比例自适应重排
+void layoutInit(HWND parent);              // 窗口控件建完后调用，记录设计尺寸与控件快照
+void layoutApply(HWND parent, int w, int h); // WM_SIZE 时调用
+void layoutCleanup(HWND parent);           // 窗口销毁时清理
+
 // 顶级窗口基类（角色主窗口、登录窗口）
 class Window {
 public:

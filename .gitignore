@@ -6,6 +6,7 @@ ScoreSystem.exe
 
 # 运行时数据（首次运行自动生成样例数据）
 data/
+data_old_backup/
 data_selftest/
 data_uitest/
 

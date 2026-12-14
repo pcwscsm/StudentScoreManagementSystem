@@ -199,6 +199,54 @@ void centerWindow(HWND hwnd) {
     SetWindowPos(hwnd, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
 }
 
+// ---------- 布局管理 ----------
+namespace {
+struct LayoutInfo {
+    SIZE design{};
+    std::vector<std::pair<HWND, RECT>> ctls;
+};
+std::map<HWND, LayoutInfo> g_layouts;
+}
+
+void layoutInit(HWND parent) {
+    LayoutInfo li;
+    RECT rc;
+    GetClientRect(parent, &rc);
+    li.design = { rc.right, rc.bottom };
+    EnumChildWindows(parent, [](HWND h, LPARAM lp) -> BOOL {
+        auto* li = (LayoutInfo*)lp;
+        HWND p = GetParent(h);
+        RECT r;
+        GetWindowRect(h, &r);
+        POINT pt{ r.left, r.top };
+        ScreenToClient(p, &pt);
+        RECT cr{ pt.x, pt.y, pt.x + (r.right - r.left), pt.y + (r.bottom - r.top) };
+        li->ctls.push_back({ h, cr });
+        return TRUE;
+    }, (LPARAM)&li);
+    g_layouts[parent] = std::move(li);
+}
+
+void layoutApply(HWND parent, int w, int h) {
+    auto it = g_layouts.find(parent);
+    if (it == g_layouts.end()) return;
+    auto& li = it->second;
+    if (li.design.cx <= 0 || li.design.cy <= 0 || w <= 0 || h <= 0) return;
+    double sx = (double)w / li.design.cx;
+    double sy = (double)h / li.design.cy;
+    for (auto& c : li.ctls) {
+        HWND ctl = c.first;
+        RECT& r = c.second;
+        int x = (int)(r.left * sx), y = (int)(r.top * sy);
+        int cw = (int)((r.right - r.left) * sx), ch = (int)((r.bottom - r.top) * sy);
+        SetWindowPos(ctl, nullptr, x, y, cw, ch, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
+void layoutCleanup(HWND parent) {
+    g_layouts.erase(parent);
+}
+
 // ---------- Window ----------
 LRESULT CALLBACK Window::sProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     Window* self = nullptr;
@@ -210,8 +258,22 @@ LRESULT CALLBACK Window::sProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         self = (Window*)GetWindowLongPtrW(h, GWLP_USERDATA);
     }
     if (self) {
+        switch (m) {
+        case WM_SIZE:
+            layoutApply(h, LOWORD(l), HIWORD(l));
+            break;
+        case WM_GETMINMAXINFO: {
+            auto it = g_layouts.find(h);
+            if (it != g_layouts.end()) {
+                ((MINMAXINFO*)l)->ptMinTrackSize.x = it->second.design.cx * 7 / 10;
+                ((MINMAXINFO*)l)->ptMinTrackSize.y = it->second.design.cy * 7 / 10;
+            }
+            return 0;
+        }
+        }
         LRESULT r = self->handle(m, w, l);
         if (m == WM_NCDESTROY) {
+            layoutCleanup(h);
             SetWindowLongPtrW(h, GWLP_USERDATA, 0);
             delete self;
         }
@@ -221,9 +283,10 @@ LRESULT CALLBACK Window::sProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 }
 
 void Window::create(const std::wstring& title, int w, int h) {
-    hwnd = CreateWindowExW(0, L"AppWindowClass", title.c_str(),
-                           WS_OVERLAPPEDWINDOW & ~WS_MAXIMIZEBOX & ~WS_THICKFRAME,
+    // 窗口支持最大化与自由缩放（控件按比例自适应布局）
+    hwnd = CreateWindowExW(0, L"AppWindowClass", title.c_str(), WS_OVERLAPPEDWINDOW,
                            0, 0, w, h, nullptr, nullptr, g_hinst, this);
+    layoutInit(hwnd);
     centerWindow(hwnd);
     ShowWindow(hwnd, SW_SHOW);
     UpdateWindow(hwnd);
@@ -250,6 +313,20 @@ LRESULT CALLBACK ModalForm::proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return self->onCommand(wp, lp);
     case WM_NOTIFY:
         return self->onNotify(wp, lp);
+    case WM_SIZE:
+        layoutApply(hwnd, LOWORD(lp), HIWORD(lp));
+        return 0;
+    case WM_GETMINMAXINFO: {
+        auto it = g_layouts.find(hwnd);
+        if (it != g_layouts.end()) {
+            ((MINMAXINFO*)lp)->ptMinTrackSize.x = it->second.design.cx * 7 / 10;
+            ((MINMAXINFO*)lp)->ptMinTrackSize.y = it->second.design.cy * 7 / 10;
+        }
+        return 0;
+    }
+    case WM_DESTROY:
+        layoutCleanup(hwnd);
+        return 0;
     case WM_CLOSE:
         self->close(0);
         return 0;
@@ -263,9 +340,11 @@ int ModalForm::show(HWND p, const std::wstring& t, int w, int h) {
     width = w;
     height = h;
     if (parent) EnableWindow(parent, FALSE);
+    // 对话框支持自由缩放（WS_THICKFRAME）
     hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME, L"ModalFormClass", title.c_str(),
-                           WS_CAPTION | WS_SYSMENU | WS_POPUP,
+                           WS_CAPTION | WS_SYSMENU | WS_POPUP | WS_THICKFRAME,
                            0, 0, w, h, parent, nullptr, g_hinst, this);
+    layoutInit(hwnd);
     centerWindow(hwnd);
     ShowWindow(hwnd, SW_SHOW);
     UpdateWindow(hwnd);

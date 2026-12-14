@@ -15,6 +15,7 @@ struct ChartData {
     double passRate = 0;
     std::wstring classLabel;
     std::wstring subjectLabel;
+    std::wstring examLabel;
 };
 
 static const wchar_t* kBucketNames[5] = {
@@ -102,7 +103,7 @@ static void paintChart(HDC hdc, const RECT& rc, const ChartData* d) {
     }
 
     int w = rc.right - rc.left, h = rc.bottom - rc.top;
-    std::wstring t = L"【" + d->classLabel + L"】" + d->subjectLabel + L" 成绩分布饼图";
+    std::wstring t = L"【" + d->classLabel + L"】" + d->examLabel + L" " + d->subjectLabel + L" 成绩分布饼图";
     TextOutW(hdc, 30, 12, t.c_str(), (int)t.size());
 
     int cx = w / 4, cy = h / 2 - 10;
@@ -173,20 +174,24 @@ void registerChartCanvas() {
 // ============================================================
 class ChartsForm : public ModalForm {
 public:
-    HWND cbClass = nullptr, cbSubject = nullptr, canvas = nullptr;
+    HWND cbClass = nullptr, cbSubject = nullptr, cbExam = nullptr, canvas = nullptr;
     ChartData data;
 
     LRESULT onCreate(WPARAM, LPARAM) override {
         std::vector<std::wstring> classNames;
         for (auto& c : g_dm->classes) classNames.push_back(c.name);
         mkLabel(hwnd, L"班级：", 15, 18, 50, 24);
-        cbClass = mkCombo(hwnd, 70, 15, 170, 300, 0, classNames);
-        mkLabel(hwnd, L"科目：", 260, 18, 50, 24);
+        cbClass = mkCombo(hwnd, 70, 15, 150, 300, 0, classNames);
+        mkLabel(hwnd, L"科目：", 235, 18, 50, 24);
         std::vector<std::wstring> subjNames{ L"全部科目" };
         for (auto& s : g_dm->subjects) subjNames.push_back(s.name);
-        cbSubject = mkCombo(hwnd, 315, 15, 140, 300, 0, subjNames);
-        mkButton(hwnd, L"刷新统计", 470, 14, 100, 28, 1);
-        mkLabel(hwnd, L"饼图与柱状图统计结果自动持久化保存到 data\\stats 目录", 590, 20, 320, 20);
+        cbSubject = mkCombo(hwnd, 285, 15, 110, 300, 0, subjNames);
+        mkLabel(hwnd, L"考试：", 410, 18, 50, 24);
+        std::vector<std::wstring> examNames;
+        for (auto& e : g_dm->exams) examNames.push_back(e);
+        cbExam = mkCombo(hwnd, 460, 15, 110, 300, 0, examNames);
+        mkButton(hwnd, L"刷新统计", 585, 14, 100, 28, 1);
+        mkLabel(hwnd, L"统计快照自动持久化到 data\\stats", 700, 20, 210, 20);
         canvas = CreateWindowExW(WS_EX_CLIENTEDGE, L"ChartCanvasClass", L"",
                                  WS_CHILD | WS_VISIBLE, 12, 55, width - 38, height - 75,
                                  hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
@@ -203,14 +208,17 @@ public:
         int si = comboSelected(cbSubject);
         std::wstring subjId, subjName = L"全部科目";
         if (si > 0) { subjId = g_dm->subjects[si - 1].id; subjName = g_dm->subjects[si - 1].name; }
+        int ei = comboSelected(cbExam);
+        std::wstring exam = (ei >= 0 && ei < (int)g_dm->exams.size()) ? g_dm->exams[ei] : L"";
 
         ChartData d;
         d.classLabel = cl.name;
         d.subjectLabel = subjName;
+        d.examLabel = exam;
         double sum = 0;
         for (auto* s : g_dm->studentsInClass(cl.id)) {
             for (auto& sc : g_dm->scores) {
-                if (sc.studentId != s->id) continue;
+                if (sc.studentId != s->id || sc.examId != exam) continue;
                 if (!subjId.empty() && sc.subjectId != subjId) continue;
                 if (!g_dm->findSubject(sc.subjectId)) continue;
                 int v = sc.value;
@@ -230,20 +238,25 @@ public:
         data = d;
         InvalidateRect(canvas, nullptr, TRUE);
 
-        // 统计快照持久化
+        // 统计快照持久化（含各科平均分与"各科平均分的平均"）
+        auto cs = stats::classStats(*g_dm, cl.id, exam);
         std::wstring snap = L"================ 统计快照（持久化保存） ================\n";
-        snap += L"班级：" + cl.name + L"   科目：" + subjName + L"\n";
+        snap += L"班级：" + cl.name + L"   考试：" + exam + L"   科目：" + subjName + L"\n";
         snap += L"保存时间：" + util::nowStr() + L"\n";
+        snap += L"------------------------------------------------\n";
+        for (auto& st : cs.bySubject)
+            snap += util::padCjk(st.subject, 12) + util::fmt(L"平均分 %.1f  最高 %d  最低 %d  及格率 %.1f%%\n",
+                    st.avg, st.max, st.min, st.passRate);
+        if (cs.overall.cnt > 0)
+            snap += util::fmt(L"全科汇总（平均分=各科平均分的平均）：平均分 %.1f  最高分 %d  最低分 %d  及格率 %.1f%%\n",
+                              cs.overall.avg, cs.overall.max, cs.overall.min, cs.overall.passRate);
         snap += L"------------------------------------------------\n";
         for (int i = 0; i < 5; ++i)
             snap += util::padCjk(kBucketNames[i], 16) + util::fmt(L"%d 人 (%.1f%%)\n",
                     d.counts[i], d.total ? 100.0 * d.counts[i] / d.total : 0.0);
-        snap += L"------------------------------------------------\n";
-        if (d.total > 0)
-            snap += util::fmt(L"最高分 %d  最低分 %d  平均分 %.1f  及格率 %.1f%%  不及格 %d 人  成绩条数 %d\n",
-                              d.maxV, d.minV, d.avg, d.passRate, d.fail, d.total);
-        util::writeFile(g_dm->statsDir + L"\\" + util::sanitize(cl.name) + L"_统计快照.txt", snap);
-        logsvc::op(*g_dm, L"数据统计", L"生成可视化统计：" + cl.name + L" " + subjName);
+        util::writeFile(g_dm->statsDir + L"\\" + util::sanitize(cl.name) + L"_" +
+                        util::sanitize(exam) + L"_统计快照.txt", snap);
+        logsvc::op(*g_dm, L"数据统计", L"生成可视化统计：" + cl.name + L" " + exam + L" " + subjName);
     }
 
     LRESULT onCommand(WPARAM wp, LPARAM lp) override {
@@ -255,5 +268,5 @@ public:
 
 void showChartsWindow(HWND parent) {
     ChartsForm f;
-    f.show(parent, L"数据可视化统计分析（图表 + 数据双重展示）", 920, 640);
+    f.show(parent, L"数据可视化统计分析（饼图 + 柱状图 + 数据，按考试）", 920, 640);
 }

@@ -394,10 +394,11 @@ LRESULT SubjectMgmtForm::onCommand(WPARAM wp, LPARAM) {
     return 0;
 }
 
-// ================= 成绩数据管理对话框 =================
+// ================= 成绩数据管理对话框（按考试） =================
 class ScoreMgmtForm : public ModalForm {
 public:
-    HWND cbClass = nullptr, cbSubject = nullptr, lv = nullptr, edSid = nullptr, edScore = nullptr;
+    HWND cbClass = nullptr, cbSubject = nullptr, cbExam = nullptr, lv = nullptr;
+    HWND edSid = nullptr, edScore = nullptr;
     std::vector<std::wstring> rowIds;
 
     std::wstring selClassId() {
@@ -408,13 +409,17 @@ public:
         int i = comboSelected(cbSubject);
         return (i >= 0 && i < (int)g_dm->subjects.size()) ? g_dm->subjects[i].id : L"";
     }
+    std::wstring selExamId() {
+        int i = comboSelected(cbExam);
+        return (i >= 0 && i < (int)g_dm->exams.size()) ? g_dm->exams[i] : L"";
+    }
     void refresh() {
         listClear(lv);
         rowIds.clear();
-        std::wstring cid = selClassId(), sid = selSubjectId();
+        std::wstring cid = selClassId(), sid = selSubjectId(), eid = selExamId();
         if (cid.empty() || sid.empty()) return;
         for (auto* s : g_dm->studentsInClass(cid)) {
-            int v = g_dm->scoreOf(s->id, sid);
+            int v = g_dm->scoreOf(s->id, sid, eid);
             listAddRow(lv, { s->id, s->name, v >= 0 ? util::fmt(L"%d", v) : L"未录入" });
             rowIds.push_back(s->id);
         }
@@ -435,11 +440,15 @@ public:
         mkLabel(hwnd, L"班级：", 15, 20, 50, 24);
         std::vector<std::wstring> classNames;
         for (auto& c : g_dm->classes) classNames.push_back(c.name);
-        cbClass = mkCombo(hwnd, 65, 17, 160, 300, 0, classNames);
-        mkLabel(hwnd, L"科目：", 240, 20, 50, 24);
+        cbClass = mkCombo(hwnd, 65, 17, 150, 300, 0, classNames);
+        mkLabel(hwnd, L"科目：", 230, 20, 50, 24);
         std::vector<std::wstring> subjNames;
         for (auto& s : g_dm->subjects) subjNames.push_back(s.name);
-        cbSubject = mkCombo(hwnd, 290, 17, 130, 300, 0, subjNames);
+        cbSubject = mkCombo(hwnd, 275, 17, 110, 300, 0, subjNames);
+        mkLabel(hwnd, L"考试：", 400, 20, 50, 24);
+        std::vector<std::wstring> examNames;
+        for (auto& e : g_dm->exams) examNames.push_back(e);
+        cbExam = mkCombo(hwnd, 445, 17, 120, 300, 0, examNames);
         lv = mkList(hwnd, 15, 52, width - 30, height - 165, 0);
         setListColumns(lv, { { L"学号", 120 }, { L"姓名", 100 }, { L"成绩", 90 } });
         mkLabel(hwnd, L"学号：", 15, height - 102, 50, 24);
@@ -462,8 +471,11 @@ public:
             if (sid.empty() || !g_dm->findStudent(sid)) { msgErr(hwnd, L"学生不存在"); return 0; }
             if (v < 0 || v > 100) { msgErr(hwnd, L"成绩必须在 0-100 之间，已拦截非法数据"); return 0; }
             std::wstring err;
-            if (!scoresvc::setScore(*g_dm, sid, selSubjectId(), v, err)) { msgErr(hwnd, err); return 0; }
-            logsvc::op(*g_dm, L"成绩修改", L"修正错误成绩：" + sid + L" = " + util::fmt(L"%d", v));
+            if (!scoresvc::setScore(*g_dm, sid, selSubjectId(), selExamId(), v, err)) {
+                msgErr(hwnd, err); return 0;
+            }
+            logsvc::op(*g_dm, L"成绩修改", L"修正错误成绩：" + sid + L"[" + selExamId() +
+                       L"] = " + util::fmt(L"%d", v));
             msgInfo(hwnd, L"成绩修改成功");
             refresh();
             return 0;
@@ -471,9 +483,9 @@ public:
         if (wp == 2) {
             int row = listSelected(lv);
             if (row < 0 || row >= (int)rowIds.size()) { msgErr(hwnd, L"请先选择学生"); return 0; }
-            if (!confirm(hwnd, L"确认删除该生此科成绩？")) return 0;
-            scoresvc::removeScore(*g_dm, rowIds[row], selSubjectId());
-            logsvc::op(*g_dm, L"数据维护", L"删除成绩记录：" + rowIds[row]);
+            if (!confirm(hwnd, L"确认删除该生此科此考试成绩？")) return 0;
+            scoresvc::removeScore(*g_dm, rowIds[row], selSubjectId(), selExamId());
+            logsvc::op(*g_dm, L"数据维护", L"删除成绩记录：" + rowIds[row] + L"[" + selExamId() + L"]");
             refresh();
             return 0;
         }
@@ -486,7 +498,7 @@ public:
             NMLISTVIEW* nlv = (NMLISTVIEW*)l;
             if (nlv->uNewState & LVIS_SELECTED && nlv->iItem >= 0 && nlv->iItem < (int)rowIds.size()) {
                 setEditText(edSid, rowIds[nlv->iItem]);
-                int v = g_dm->scoreOf(rowIds[nlv->iItem], selSubjectId());
+                int v = g_dm->scoreOf(rowIds[nlv->iItem], selSubjectId(), selExamId());
                 setEditText(edScore, v >= 0 ? util::fmt(L"%d", v) : L"");
             }
         }
@@ -621,6 +633,57 @@ public:
     }
 };
 
+// ================= 考试管理对话框（月考/期中/期末等多次考试） =================
+class ExamMgmtForm : public ModalForm {
+public:
+    HWND lv = nullptr, edName = nullptr;
+    void refresh() {
+        listClear(lv);
+        for (auto& e : g_dm->exams) listAddRow(lv, { e });
+    }
+    LRESULT onCreate(WPARAM, LPARAM) override {
+        mkLabel(hwnd, L"考试类型列表（月考一/期中考试/期末考试…，成绩按考试分别存储）：", 15, 15, 500, 24);
+        lv = mkList(hwnd, 15, 45, width - 30, height - 170, 0);
+        setListColumns(lv, { { L"考试名称", width - 60 } });
+        mkLabel(hwnd, L"新考试：", 15, height - 108, 70, 24);
+        edName = mkEdit(hwnd, L"", 90, height - 110, 170, 24, 0);
+        mkButton(hwnd, L"添加考试", 270, height - 111, 90, 28, 1);
+        mkButton(hwnd, L"删除选中考试", 25, height - 72, 120, 30, 2);
+        mkButton(hwnd, L"关闭", width - 115, height - 72, 90, 30, 3);
+        refresh();
+        return 0;
+    }
+    LRESULT onCommand(WPARAM wp, LPARAM) override {
+        if (wp == 3) { close(0); return 0; }
+        if (wp == 1) {
+            std::wstring name = util::cleanField(editText(edName));
+            if (name.empty()) { msgErr(hwnd, L"请输入考试名称"); return 0; }
+            if (g_dm->hasExam(name)) { msgErr(hwnd, L"该考试已存在"); return 0; }
+            g_dm->exams.push_back(name);
+            g_dm->saveAll();
+            logsvc::op(*g_dm, L"数据维护", L"新增考试类型：" + name);
+            setEditText(edName, L"");
+            refresh();
+            return 0;
+        }
+        if (wp == 2) {
+            int row = listSelected(lv);
+            if (row < 0 || row >= (int)g_dm->exams.size()) { msgErr(hwnd, L"请先选择考试"); return 0; }
+            std::wstring name = g_dm->exams[row];
+            if (!confirm(hwnd, L"确认删除考试「" + name + L"」？该考试下的全部成绩将一并删除")) return 0;
+            g_dm->exams.erase(g_dm->exams.begin() + row);
+            auto& sc = g_dm->scores;
+            sc.erase(std::remove_if(sc.begin(), sc.end(), [&](const Score& s) {
+                return s.examId == name; }), sc.end());
+            g_dm->saveAll();
+            logsvc::op(*g_dm, L"数据维护", L"删除考试类型：" + name + L"及其全部成绩");
+            refresh();
+            return 0;
+        }
+        return 0;
+    }
+};
+
 // ================= 管理员主窗口 =================
 class AdminWindow : public Window {
 public:
@@ -640,29 +703,31 @@ public:
         mkButton(hwnd, L"重置密码", 550, 188, 95, 30, 308);
         mkLabel(hwnd, L"提示：按住 Ctrl 或 Shift 点击可多选，删除/禁用/启用/重置密码均支持批量", 655, 193, 200, 22);
 
-        mkGroup(hwnd, L"全量数据管理", 10, 246, 840, 112);
+        mkGroup(hwnd, L"全量数据管理", 10, 246, 840, 140);
         mkButton(hwnd, L"班级管理", 25, 276, 100, 30, 309);
         mkButton(hwnd, L"科目管理", 135, 276, 100, 30, 310);
         mkButton(hwnd, L"成绩数据管理", 245, 276, 110, 30, 311);
         mkButton(hwnd, L"学生信息管理", 365, 276, 110, 30, 312);
         mkButton(hwnd, L"清理无效数据", 485, 276, 115, 30, 313);
-        mkButton(hwnd, L"批量导入成绩", 610, 276, 110, 30, 314);
-        mkButton(hwnd, L"批量导入学生", 730, 276, 110, 30, 315);
-        mkLabel(hwnd, L"（导入格式：成绩 学号|科目|成绩；学生 学号|姓名|性别|年级|班级|联系方式[|初始密码]）", 25, 316, 800, 22);
+        mkButton(hwnd, L"考试管理", 610, 276, 100, 30, 326);
+        mkButton(hwnd, L"批量导入成绩（文件/文件夹）", 25, 314, 200, 28, 314);
+        mkButton(hwnd, L"批量导入学生（文件/文件夹）", 245, 314, 200, 28, 315);
+        mkLabel(hwnd, L"导入格式：成绩 学号|科目|成绩[|考试类型]；学生 学号|姓名|性别|年级|班级|联系方式[|初始密码]",
+                470, 316, 370, 22);
 
-        mkGroup(hwnd, L"操作日志追溯 / 备份 / 可视化", 10, 366, 840, 112);
-        mkButton(hwnd, L"查看操作日志", 25, 396, 110, 30, 316);
-        mkButton(hwnd, L"查看登录记录", 145, 396, 110, 30, 317);
-        mkButton(hwnd, L"导出操作日志", 265, 396, 110, 30, 318);
-        mkButton(hwnd, L"导出登录记录", 385, 396, 110, 30, 319);
-        mkButton(hwnd, L"立即备份", 505, 396, 90, 30, 320);
-        mkButton(hwnd, L"恢复备份", 605, 396, 90, 30, 321);
-        mkButton(hwnd, L"可视化分析", 705, 396, 105, 30, 322);
+        mkGroup(hwnd, L"操作日志追溯 / 备份 / 可视化", 10, 394, 840, 112);
+        mkButton(hwnd, L"查看操作日志", 25, 424, 110, 30, 316);
+        mkButton(hwnd, L"查看登录记录", 145, 424, 110, 30, 317);
+        mkButton(hwnd, L"导出操作日志", 265, 424, 110, 30, 318);
+        mkButton(hwnd, L"导出登录记录", 385, 424, 110, 30, 319);
+        mkButton(hwnd, L"立即备份", 505, 424, 90, 30, 320);
+        mkButton(hwnd, L"恢复备份", 605, 424, 90, 30, 321);
+        mkButton(hwnd, L"可视化图表分析", 705, 424, 105, 30, 322);
 
-        mkGroup(hwnd, L"报表导出与账号", 10, 486, 840, 70);
-        mkButton(hwnd, L"导出全校学生信息", 25, 511, 140, 30, 323);
-        mkButton(hwnd, L"修改密码", 590, 511, 95, 30, 324);
-        mkButton(hwnd, L"退出登录", 700, 511, 95, 30, 325);
+        mkGroup(hwnd, L"报表导出与账号", 10, 514, 840, 70);
+        mkButton(hwnd, L"导出全校学生信息", 25, 539, 140, 30, 323);
+        mkButton(hwnd, L"修改密码", 590, 539, 95, 30, 324);
+        mkButton(hwnd, L"退出登录", 700, 539, 95, 30, 325);
     }
 
     void refreshAccounts() {
@@ -697,32 +762,12 @@ public:
     }
 
     void doImportScores() {
-        std::wstring path;
-        if (!openFileDialog(hwnd, path)) return;
-        std::vector<std::wstring> errors;
-        int ok = import_svc::importScores(*g_dm, path, errors);
-        std::wstring msg = util::fmt(L"批量导入完成：成功 %d 条，失败 %d 条", ok, (int)errors.size());
-        size_t shown = 0;
-        for (auto& e : errors) {
-            if (shown++ >= 12) { msg += L"\n……（更多错误详见提示）"; break; }
-            msg += L"\n" + e;
-        }
-        msgInfo(hwnd, msg);
+        showImportDlg(hwnd, false);
         refreshAccounts();
     }
 
     void doImportStudents() {
-        std::wstring path;
-        if (!openFileDialog(hwnd, path)) return;
-        std::vector<std::wstring> errors;
-        int ok = import_svc::importStudents(*g_dm, path, errors);
-        std::wstring msg = util::fmt(L"批量导入完成：成功 %d 条，失败 %d 条", ok, (int)errors.size());
-        size_t shown = 0;
-        for (auto& e : errors) {
-            if (shown++ >= 12) break;
-            msg += L"\n" + e;
-        }
-        msgInfo(hwnd, msg);
+        showImportDlg(hwnd, true);
         refreshAccounts();
     }
 
@@ -829,6 +874,7 @@ public:
             case 313: cleanInvalid(); break;
             case 314: doImportScores(); break;
             case 315: doImportStudents(); break;
+            case 326: { ExamMgmtForm f; f.show(hwnd, L"考试管理（月考/期中/期末等）", 520, 400); break; }
             case 316: { OpLogsForm f; f.show(hwnd, L"全流程操作日志", 780, 480); break; }
             case 317: showLoginRecordsDlg(hwnd); break;
             case 318: {
@@ -878,5 +924,5 @@ public:
 
 void showAdminWindow() {
     auto* w = new AdminWindow();
-    w->create(L"学生成绩管理系统 - 超级管理员端【" + g_session.name + L"】", 870, 610);
+    w->create(L"学生成绩管理系统 - 超级管理员端【" + g_session.name + L"】", 870, 660);
 }
