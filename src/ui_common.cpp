@@ -284,8 +284,12 @@ LRESULT CALLBACK Window::sProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 void Window::create(const std::wstring& title, int w, int h) {
     // 窗口支持最大化与自由缩放（控件按比例自适应布局）
+    // w/h 为客户区设计尺寸，用 AdjustWindowRectEx 换算外框，避免内容被裁切
+    RECT adj{ 0, 0, w, h };
+    AdjustWindowRectEx(&adj, WS_OVERLAPPEDWINDOW, FALSE, 0);
     hwnd = CreateWindowExW(0, L"AppWindowClass", title.c_str(), WS_OVERLAPPEDWINDOW,
-                           0, 0, w, h, nullptr, nullptr, g_hinst, this);
+                           0, 0, adj.right - adj.left, adj.bottom - adj.top,
+                           nullptr, nullptr, g_hinst, this);
     layoutInit(hwnd);
     centerWindow(hwnd);
     ShowWindow(hwnd, SW_SHOW);
@@ -340,10 +344,14 @@ int ModalForm::show(HWND p, const std::wstring& t, int w, int h) {
     width = w;
     height = h;
     if (parent) EnableWindow(parent, FALSE);
-    // 对话框支持自由缩放（WS_THICKFRAME）
-    hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME, L"ModalFormClass", title.c_str(),
-                           WS_CAPTION | WS_SYSMENU | WS_POPUP | WS_THICKFRAME,
-                           0, 0, w, h, parent, nullptr, g_hinst, this);
+    // 对话框支持自由缩放（WS_THICKFRAME）；w/h 为客户区设计尺寸，
+    // 换算为外框尺寸创建，确保底部按钮完整显示
+    DWORD style = WS_CAPTION | WS_SYSMENU | WS_POPUP | WS_THICKFRAME;
+    RECT adj{ 0, 0, w, h };
+    AdjustWindowRectEx(&adj, style, FALSE, WS_EX_DLGMODALFRAME);
+    hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME, L"ModalFormClass", title.c_str(), style,
+                           0, 0, adj.right - adj.left, adj.bottom - adj.top,
+                           parent, nullptr, g_hinst, this);
     layoutInit(hwnd);
     centerWindow(hwnd);
     ShowWindow(hwnd, SW_SHOW);

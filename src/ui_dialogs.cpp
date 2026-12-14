@@ -94,8 +94,8 @@ public:
         mkButton(hwnd, L"浏览文件…", width - 180, 52, 80, 26, 1);
         mkButton(hwnd, L"浏览文件夹…", width - 95, 52, 90, 26, 2);
         mkLabel(hwnd, studentsMode
-                ? L"学生格式：学号|姓名|性别|年级|班级|联系方式[|初始密码]，每行一条，# 为注释"
-                : L"成绩格式：学号|科目|成绩[|考试类型]，每行一条，# 为注释，科目可用名称或编号",
+                ? L"学生格式：学号|姓名|性别|年级|班级|联系方式[|密码]，# 为注释"
+                : L"成绩格式：学号|科目|成绩[|考试类型]，# 为注释",
                 15, 84, width - 30, 20);
         lvResult = mkList(hwnd, 15, 106, width - 30, height - 170, 0);
         setListColumns(lvResult, { { L"导入结果", width - 60 } });

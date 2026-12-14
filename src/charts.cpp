@@ -106,13 +106,14 @@ static void paintChart(HDC hdc, const RECT& rc, const ChartData* d) {
     std::wstring t = L"【" + d->classLabel + L"】" + d->examLabel + L" " + d->subjectLabel + L" 成绩分布饼图";
     TextOutW(hdc, 30, 12, t.c_str(), (int)t.size());
 
-    int cx = w / 4, cy = h / 2 - 10;
-    int r = std::min(w / 4 - 50, h / 2 - 80);
-    if (r < 40) r = 40;
+    // 饼图：半径/中心预留底部图例与统计行的空间，避免文字重叠
+    int cx = w / 4, cy = h / 2 - 35;
+    int r = std::min(w / 4 - 60, h / 2 - 130);
+    if (r < 60) r = 60;
     drawPie(hdc, cx, cy, r, d);
 
-    // 图例
-    int ly = cy + r + 20;
+    // 图例（紧凑行距，止于统计行上方）
+    int ly = cy + r + 12;
     for (int i = 0; i < 5; ++i) {
         HBRUSH brush = CreateSolidBrush(kBucketColors[i]);
         RECT sq{ cx - r, ly, cx - r + 14, ly + 14 };
@@ -121,19 +122,19 @@ static void paintChart(HDC hdc, const RECT& rc, const ChartData* d) {
         std::wstring legend = std::wstring(kBucketNames[i]) + L"  " +
             util::fmt(L"%d 人 (%.1f%%)", d->counts[i], 100.0 * d->counts[i] / d->total);
         TextOutW(hdc, cx - r + 20, ly - 1, legend.c_str(), (int)legend.size());
-        ly += 24;
+        ly += 20;
     }
 
-    // 统计数据（图表 + 数据双重展示）
+    // 统计数据行（独立底部区域，与图例、柱状图标签均不重叠）
     std::wstring statsText = util::fmt(
-        L"最高分 %d    最低分 %d    平均分 %.1f    及格率 %.1f%%    不及格 %d 人    成绩条数 %d",
+        L"最高分 %d    最低分 %d    平均分 %.1f    及格率 %.1f%%    不及格 %d 人    共 %d 条成绩",
         d->maxV, d->minV, d->avg, d->passRate, d->fail, d->total);
-    TextOutW(hdc, 30, h - 30, statsText.c_str(), (int)statsText.size());
+    TextOutW(hdc, 30, h - 28, statsText.c_str(), (int)statsText.size());
 
-    // 柱状图（右半区）
+    // 柱状图（右半区，底部轴线上抬，避开统计行）
     std::wstring bt = d->subjectLabel + L" 分数段人数柱状图";
     TextOutW(hdc, w / 2 + 30, 12, bt.c_str(), (int)bt.size());
-    RECT area{ w / 2 + 30, 45, w - 30, h - 45 };
+    RECT area{ w / 2 + 30, 45, w - 30, h - 60 };
     drawBar(hdc, area, d);
 }
 
@@ -191,7 +192,7 @@ public:
         for (auto& e : g_dm->exams) examNames.push_back(e);
         cbExam = mkCombo(hwnd, 460, 15, 110, 300, 0, examNames);
         mkButton(hwnd, L"刷新统计", 585, 14, 100, 28, 1);
-        mkLabel(hwnd, L"统计快照自动持久化到 data\\stats", 700, 20, 210, 20);
+        mkLabel(hwnd, L"统计快照自动持久化保存", 695, 20, 220, 20);
         canvas = CreateWindowExW(WS_EX_CLIENTEDGE, L"ChartCanvasClass", L"",
                                  WS_CHILD | WS_VISIBLE, 12, 55, width - 38, height - 75,
                                  hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);

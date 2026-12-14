@@ -86,6 +86,29 @@ int listRowCount(HWND lv) {
     return (int)SendMessageW(lv, LVM_GETITEMCOUNT, 0, 0);
 }
 
+// 检查窗口所有子控件是否完整落在客户区内（防止底部按钮/选项被裁切）
+struct GeomCtx {
+    HWND parent;
+    RECT client;
+    bool ok;
+};
+BOOL CALLBACK geomProc(HWND h, LPARAM l) {
+    auto* c = (GeomCtx*)l;
+    RECT r;
+    GetWindowRect(h, &r);
+    MapWindowPoints(nullptr, c->parent, (POINT*)&r, 2);
+    if (r.left < -1 || r.top < -1 || r.right > c->client.right + 1 || r.bottom > c->client.bottom + 1)
+        c->ok = false;
+    return TRUE;
+}
+bool allControlsVisible(HWND wnd) {
+    GeomCtx c{ wnd };
+    c.ok = true;
+    GetClientRect(wnd, &c.client);
+    EnumChildWindows(wnd, geomProc, (LPARAM)&c);
+    return c.ok;
+}
+
 void fillLogin(HWND login, int roleIdx, const wchar_t* acc, const wchar_t* pwd) {
     HWND cb = childByClassIdx(login, L"ComboBox", 0);
     HWND a = childByClassIdx(login, L"Edit", 0);
@@ -121,7 +144,10 @@ void CALLBACK uiTimerProc(HWND, UINT, UINT_PTR, DWORD) {
         HWND dlg = topVisible(L"ModalFormClass");
         if (!dlg) { utFail(L"学业统计对话框未打开"); break; }
         HWND lv = childByClassIdx(dlg, L"SysListView32", 0);
-        utReport(util::fmt(L"STEP3 学业统计对话框打开，%d 行统计", listRowCount(lv)));
+        if (!allControlsVisible(dlg))
+            utFail(L"学业统计对话框存在被裁切的控件");
+        else
+            utReport(util::fmt(L"STEP3 学业统计对话框打开，%d 行统计，控件完整可见", listRowCount(lv)));
         PostMessageW(dlg, WM_CLOSE, 0, 0);
         break;
     }
@@ -184,7 +210,10 @@ void CALLBACK uiTimerProc(HWND, UINT, UINT_PTR, DWORD) {
         HWND dlg = topVisible(L"ModalFormClass");
         if (!dlg) { utFail(L"班级统计对话框未打开"); break; }
         HWND lv = childByClassIdx(dlg, L"SysListView32", 0);
-        utReport(util::fmt(L"STEP9 班级统计对话框打开，%d 行统计", listRowCount(lv)));
+        if (!allControlsVisible(dlg))
+            utFail(L"班级统计对话框存在被裁切的控件");
+        else
+            utReport(util::fmt(L"STEP9 班级统计对话框打开，%d 行统计，控件完整可见", listRowCount(lv)));
         PostMessageW(dlg, WM_CLOSE, 0, 0);
         break;
     }
@@ -249,7 +278,10 @@ void CALLBACK uiTimerProc(HWND, UINT, UINT_PTR, DWORD) {
         // 触发一次 WM_PAINT，验证 GDI 绘制不崩溃
         InvalidateRect(canvas, nullptr, TRUE);
         UpdateWindow(canvas);
-        utReport(L"STEP14 可视化图表窗口打开，GDI 饼图/柱状图绘制完成");
+        if (!allControlsVisible(dlg))
+            utFail(L"可视化窗口存在被裁切的控件");
+        else
+            utReport(L"STEP14 可视化图表窗口打开，GDI 饼图/柱状图绘制完成，控件完整可见");
         PostMessageW(dlg, WM_CLOSE, 0, 0);
         break;
     }
@@ -274,7 +306,10 @@ void CALLBACK uiTimerProc(HWND, UINT, UINT_PTR, DWORD) {
         HWND dlg = topVisible(L"ModalFormClass");
         if (!dlg) { utFail(L"操作日志对话框未打开"); break; }
         HWND lv = childByClassIdx(dlg, L"SysListView32", 0);
-        utReport(util::fmt(L"STEP16 操作日志对话框打开，%d 条日志", listRowCount(lv)));
+        if (!allControlsVisible(dlg))
+            utFail(L"操作日志对话框存在被裁切的控件");
+        else
+            utReport(util::fmt(L"STEP16 操作日志对话框打开，%d 条日志，控件完整可见", listRowCount(lv)));
         PostMessageW(dlg, WM_CLOSE, 0, 0);
         break;
     }
