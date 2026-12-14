@@ -20,3 +20,5 @@ uitest_report.txt
 *.user
 Thumbs.db
 Desktop.ini
+
+debug.log
