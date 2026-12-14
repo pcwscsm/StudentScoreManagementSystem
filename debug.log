@@ -1,0 +1,8 @@
+[29872:25676:1214/225334.827:WARNING:t_skinfilemap.cpp(68)] SGRenderLog:CheckUpdate newMem.OpenMem Suc, szNewMem:Local\sgime_skin.v5.filemap.sogouime
+[29872:25676:1214/225334.827:WARNING:t_skinfilemap.cpp(70)] SGRenderLog:CheckUpdate finish: old version:1
+[29872:25676:1214/225334.827:WARNING:t_skinfilemap.cpp(72)] SGRenderLog:CheckUpdate finish: new version:5
+[29872:25676:1214/225345.398:WARNING:imeconvertstate.cpp(4218)] kernel convert return count0
+[29872:25676:1214/225346.000:WARNING:t_skinfilemap.cpp(61)] SGRenderLog:CheckUpdate newMem.OpenMem failed, szNewMem:Local\sgime_skin.v6.filemap.sogouime err:系统错误2: 系统找不到指定的文件。  
+打开Filemap失败: Local\sgime_skin.v6.filemap.sogouime5813904fa97
+[29872:25676:1214/225346.000:WARNING:t_skinfilemap.cpp(70)] SGRenderLog:CheckUpdate finish: old version:5
+[29872:25676:1214/225346.000:WARNING:t_skinfilemap.cpp(72)] SGRenderLog:CheckUpdate finish: new version:6
