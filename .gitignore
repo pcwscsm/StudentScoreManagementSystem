@@ -22,3 +22,7 @@ Thumbs.db
 Desktop.ini
 
 debug.log
+
+# ต๗สิท๛บล
+*.pdb
+log/
